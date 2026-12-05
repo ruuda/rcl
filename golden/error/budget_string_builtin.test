@@ -1,53 +1,52 @@
 // Same test as budget_string_format, but using a builtin method `join` rather
-// than an f-string. Due to constructing the collection and additional calls,
-// this one goes only to 4^7 rather than 4^8.
+// than an f-string.
 let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
-let ok = f(f, 7, "a");
+let ok = f(f, 8, "a");
 trace ok;
 
-let too_long = f(f, 8, "a");
+let too_long = f(f, 9, "a");
 null
 
 # output:
-stdin:6:7
+stdin:5:7
   ╷
-6 │ trace ok;
+5 │ trace ok;
   ╵       ^~
-Trace: 16384
+Trace: 65536
 
-stdin:4:75
+stdin:3:71
   ╷
-4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
-  ╵                                                                           ^
+3 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
+  ╵                                                                       ^~~~
 Error: Evaluation budget exceeded. This expression exceeds the maximum of 10000 steps.
 
-stdin:4:47
+stdin:3:75
   ╷
-4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
+3 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
+  ╵                                                                           ^
+In call to method 'List.join'.
+
+stdin:3:47
+  ╷
+3 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
   ╵                                               ^
 In call to function.
 
-stdin:4:47
+stdin:3:47
   ╷
-4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
+3 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
   ╵                                               ^
 In call to function.
 
-stdin:4:47
+stdin:3:47
   ╷
-4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
+3 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
   ╵                                               ^
 In call to function.
 
-stdin:4:47
+stdin:3:47
   ╷
-4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
-  ╵                                               ^
-In call to function.
-
-stdin:4:47
-  ╷
-4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
+3 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, [x, x, x, x].join(""));
   ╵                                               ^
 In call to function.
 

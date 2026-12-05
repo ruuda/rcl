@@ -756,9 +756,14 @@ impl<'a> Evaluator<'a> {
     /// would be too large.
     pub fn join_format_fragments(&mut self, span: Span, fragments: Vec<Rc<str>>) -> Result<Value> {
         // Account for the string length before we allocate it, so that we
-        // report a budget error instead of going OOM for large strings.
+        // report a budget error instead of going OOM for large strings. After
+        // testing that the count fits, undo it, because later on in
+        // `account_collection`, the evaluator also accounts for the produced
+        // string, so we should't double-count.
         let len = fragments.iter().map(|s| s.len()).sum();
+        let count = self.eval_count.count;
         self.eval_count.inc_by(span, len / STRING_BYTES_PER_STEP)?;
+        self.eval_count.count = count;
 
         let mut result = String::with_capacity(len);
 
