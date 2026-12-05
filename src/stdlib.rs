@@ -259,47 +259,36 @@ fn builtin_set_except(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> 
     Ok(Value::Set(Rc::new(result)))
 }
 
-/// Shared implementation for applying a `get_key` function to each element of a collection.
-fn builtin_loop_get_key_impl<'a, I: Iterator<Item = &'a Value>, F: FnMut(Value, &Value)>(
+/// Call a function that was passed to a builtin, e.g. the predicate of `filter`.
+///
+/// Because this call happens internally, there is no span in the source code
+/// that we can blame errors on, so we blame it on the span of the argument that
+/// provides the function we call. If an error does happen, then the call frame
+/// for that call would be misleading, so we replace it with a more descriptive
+/// message.
+fn call_internal<const N: usize>(
     eval: &mut Evaluator,
-    call: MethodCall,
+    f: &CallArg<Value>,
+    description: &'static str,
     name: &'static str,
-    elements: I,
-    mut handle_key_value: F,
-) -> Result<()> {
-    let get_key = &call.call.args[0].value;
-    let get_key_span = call.call.args[0].span;
-
-    for x in elements {
-        // The call that we construct here is internal, there is no span in the
-        // source code that we could point at. Point at the argument so we still
-        // have something to highlight.
-        let args = [CallArg {
-            span: get_key_span,
-            value: x.clone(),
-        }];
-        let call = FunctionCall {
-            call_open: get_key_span,
-            call_close: get_key_span,
-            args: &args,
-        };
-        let key = eval
-            .eval_call(get_key_span, get_key, call)
-            .map_err(|mut err| {
-                // If the call includes a call frame for this call, then replace
-                // it with a more descriptive message, since the span is a bit
-                // misleading.
-                err.replace_call_frame(
-                    get_key_span,
-                    concat! { "In internal call to key selector from '" Doc::highlight(name) "'." },
-                );
-                err
-            })?;
-
-        handle_key_value(key, x);
-    }
-
-    Ok(())
+    args: [Value; N],
+) -> Result<Value> {
+    let args = args.map(|value| CallArg {
+        span: f.span,
+        value,
+    });
+    let call = FunctionCall {
+        call_open: f.span,
+        call_close: f.span,
+        args: &args,
+    };
+    eval.eval_call(f.span, &f.value, call).map_err(|mut err| {
+        err.replace_call_frame(
+            f.span,
+            concat! { "In internal call to " description " from '" Doc::highlight(name) "'." },
+        );
+        err
+    })
 }
 
 fn builtin_group_by_impl<'a, I: IntoIterator<Item = &'a Value>>(
@@ -310,8 +299,9 @@ fn builtin_group_by_impl<'a, I: IntoIterator<Item = &'a Value>>(
 ) -> Result<BTreeMap<Value, Vec<Value>>> {
     let mut groups: BTreeMap<Value, Vec<Value>> = BTreeMap::new();
 
-    builtin_loop_get_key_impl(eval, call, name, elements.into_iter(), |key, value| {
+    builtin_generic_map_impl(eval, call, "key selector", name, elements, |value, key| {
         groups.entry(key).or_default().push(value.clone());
+        Ok(())
     })?;
 
     Ok(groups)
@@ -418,9 +408,10 @@ fn builtin_sort_by_impl<'a, I: IntoIterator<Item = &'a Value>>(
     let mut i = 0;
     let mut tuples: Vec<(Value, usize, Value)> = Vec::with_capacity(n);
 
-    builtin_loop_get_key_impl(eval, call, name, elements, |key, value| {
+    builtin_generic_map_impl(eval, call, "key selector", name, elements, |value, key| {
         tuples.push((key, i, value.clone()));
         i += 1;
+        Ok(())
     })?;
 
     // We include the index in the tuples, but then we do an unstable sort. This
@@ -500,34 +491,9 @@ fn builtin_generic_map_impl<
     elements: I,
     mut accept: F,
 ) -> Result<()> {
-    let map_element = &call.call.args[0].value;
-    let map_element_span = call.call.args[0].span;
-
+    let f = &call.call.args[0];
     for x in elements {
-        // The call that we construct here is internal, there is no span in the
-        // source code that we could point at. Point at the argument so we still
-        // have something to highlight.
-        let args = [CallArg {
-            span: map_element_span,
-            value: x.clone(),
-        }];
-        let call = FunctionCall {
-            call_open: map_element_span,
-            call_close: map_element_span,
-            args: &args,
-        };
-        let mapped_value = eval
-            .eval_call(map_element_span, map_element, call)
-            .map_err(|mut err| {
-                // If the call includes a call frame for this call, then replace
-                // it with a more descriptive message, since the span is a bit
-                // misleading.
-                err.replace_call_frame(
-                    map_element_span,
-                    concat! { "In internal call to " fn_description " from '" Doc::highlight(name) "'." },
-                );
-                err
-            })?;
+        let mapped_value = call_internal(eval, f, fn_description, name, [x.clone()])?;
         accept(x, mapped_value)?;
     }
     Ok(())
@@ -816,7 +782,6 @@ fn builtin_set_transitive_closure(eval: &mut Evaluator, call: MethodCall) -> Res
     let mut closed = BTreeSet::new();
     let mut frontier = call.receiver.expect_set().clone();
 
-    let expand = &call.call.args[0].value;
     let expand_span = call.call.args[0].span;
     let method_span = call.method_span;
 
@@ -825,33 +790,13 @@ fn builtin_set_transitive_closure(eval: &mut Evaluator, call: MethodCall) -> Res
         // the BTreeSet.
         check_value_size(method_span, "A value in the transitive closure", &elem)?;
 
-        // See also the comments in `builtin_generic_map_impl` for how we handle
-        // spans of internal calls.
-        let args = [CallArg {
-            span: expand_span,
-            value: elem.clone(),
-        }];
-        let call = FunctionCall {
-            call_open: expand_span,
-            call_close: expand_span,
-            args: &args,
-        };
-        let expansion = eval
-            .eval_call(expand_span, expand, call)
-            .map_err(|mut err| {
-                // If the call includes a call frame for this call, then replace
-                // it with a more descriptive message, since the span is a bit
-                // misleading.
-                err.replace_call_frame(
-                    expand_span,
-                    concat! {
-                        "In internal call to the expansion function from '"
-                        Doc::highlight("transitive_closure")
-                        "'."
-                    },
-                );
-                err
-            })?;
+        let expansion = call_internal(
+            eval,
+            &call.call.args[0],
+            "the expansion function",
+            "transitive_closure",
+            [elem.clone()],
+        )?;
 
         closed.insert(elem);
 
@@ -976,34 +921,10 @@ fn builtin_all_any_impl<'a>(
     mode: AllAny,
     xs: impl IntoIterator<Item = &'a Value>,
 ) -> Result<bool> {
-    let predicate = &call.call.args[0].value;
     let predicate_span = call.call.args[0].span;
 
     for x in xs {
-        // The call that we construct here is internal, there is no span in the
-        // source code that we could point at. Point at the argument so we still
-        // have something to highlight.
-        let args = [CallArg {
-            span: predicate_span,
-            value: x.clone(),
-        }];
-        let call = FunctionCall {
-            call_open: predicate_span,
-            call_close: predicate_span,
-            args: &args,
-        };
-        let result = eval
-            .eval_call(predicate_span, predicate, call)
-            .map_err(|mut err| {
-                // If the call includes a call frame for this call, then replace
-                // it with a more descriptive message, since the span is a bit
-                // misleading.
-                err.replace_call_frame(
-                    predicate_span,
-                    concat! { "In internal call to predicate from '" Doc::highlight(name) "'." },
-                );
-                err
-            })?;
+        let result = call_internal(eval, &call.call.args[0], "predicate", name, [x.clone()])?;
         match result {
             Value::Bool(true) => match mode {
                 AllAny::All => continue,
@@ -1479,34 +1400,8 @@ fn builtin_list_fold(eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
     let mut acc = seed.value.clone();
 
     for element in list.iter() {
-        // The call that we construct here is internal, there is no span in the
-        // source code that we could point at. To have something to pin errors
-        // to, we'll take the entire span of the 'reduce' argument.
-        let args = [
-            CallArg {
-                span: reduce.span,
-                value: acc,
-            },
-            CallArg {
-                span: reduce.span,
-                value: element.clone(),
-            },
-        ];
-        let call = FunctionCall {
-            call_open: reduce.span,
-            call_close: reduce.span,
-            args: &args,
-        };
-        acc = eval.eval_call(reduce.span, &reduce.value, call).map_err(|mut err| {
-            // If the call includes a call frame for this call, then replace
-            // it with a more descriptive message, since the span is a bit
-            // misleading.
-            err.replace_call_frame(
-                reduce.span,
-                concat! { "In internal call to reduce function from '" Doc::highlight("List.fold") "'." }
-            );
-            err
-        })?;
+        let args = [acc, element.clone()];
+        acc = call_internal(eval, reduce, "reduce function", "List.fold", args)?;
 
         // Avoid hangs from very deeply nested values.
         check_value_size(method_span, "Accumulator", &acc)?;
