@@ -56,7 +56,7 @@ Other changes:
    improved. It now achieves full coverage of the <abbr>RCL</abbr> typechecker
    and evaluator in minutes.
 
- Bugfixes:
+Bugfixes:
 
  * Fix two idempotency issues related to very large decimal values, where
    <abbr>RCL</abbr> could output a value that it would not be able to read back.
