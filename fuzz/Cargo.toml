@@ -18,7 +18,7 @@ license = "Apache-2.0"
 metadata = { cargo-fuzz = true }
 name = "rcl-fuzz"
 publish = false
-version = "0.14.1"
+version = "0.15.0"
 
 [[bin]]
 name = "smithctl"

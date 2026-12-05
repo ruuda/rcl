@@ -14,9 +14,9 @@ compatibility impact will be clearly marked as such in the changelog.
 
 [semver]: https://semver.org/
 
-## Next
+## 0.15.0
 
-Unreleased
+Released 2026-12-06.
 
 **Changes with compatibility impact:**
 
