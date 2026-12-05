@@ -80,6 +80,14 @@ impl EvalCount {
         self.inc_by(at, 1)
     }
 
+    /// Account evaluation steps for allocating a string.
+    ///
+    /// Ideally, call this before the constructing the string, so that we can
+    /// exit with an evaluation budget error, rather than going OOM.
+    pub fn inc_for_string_len(&mut self, at: Span, n: usize) -> Result<()> {
+        self.inc_by(at, n / STRING_BYTES_PER_STEP)
+    }
+
     /// Increment the count by `n`, return an error if the budget is exceeded.
     ///
     /// A single syntactic expression can do work proportional to the size of
@@ -701,7 +709,6 @@ impl<'a> Evaluator<'a> {
             Ok(Value::List(xs)) if Rc::strong_count(xs) == 1 => xs.len(),
             Ok(Value::Set(xs)) if Rc::strong_count(xs) == 1 => xs.len(),
             Ok(Value::Dict(xs)) if Rc::strong_count(xs) == 1 => xs.len(),
-            Ok(Value::String(s)) if Rc::strong_count(s) == 1 => s.len() / STRING_BYTES_PER_STEP,
             _ => return result,
         };
         self.eval_count.inc_by(at, n)?;
@@ -756,14 +763,9 @@ impl<'a> Evaluator<'a> {
     /// would be too large.
     pub fn join_format_fragments(&mut self, span: Span, fragments: Vec<Rc<str>>) -> Result<Value> {
         // Account for the string length before we allocate it, so that we
-        // report a budget error instead of going OOM for large strings. After
-        // testing that the count fits, undo it, because later on in
-        // `account_collection`, the evaluator also accounts for the produced
-        // string, so we should't double-count.
+        // report a budget error instead of going OOM for large strings.
         let len = fragments.iter().map(|s| s.len()).sum();
-        let count = self.eval_count.count;
-        self.eval_count.inc_by(span, len / STRING_BYTES_PER_STEP)?;
-        self.eval_count.count = count;
+        self.eval_count.inc_for_string_len(span, len)?;
 
         let mut result = String::with_capacity(len);
 

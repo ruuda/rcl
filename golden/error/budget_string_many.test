@@ -1,0 +1,54 @@
+// Similar to budget_string_format, but this time we don't go over the limit
+// with one large string, but with many smaller ones.
+let f = (f, n, x) => if n == 0: x.len() else: f(f, n - 1, f"{x}{x}{x}{x}");
+
+// 26 times 4k is still just below the limit.
+let ok = [for i in std.range(0, 26): f(f, 6, "a")].sum();
+trace ok;
+
+// But one more, and it tips over.
+let too_large = [for i in std.range(0, 27): f(f, 6, "a")].len();
+null
+
+# output:
+stdin:7:7
+  ╷
+7 │ trace ok;
+  ╵       ^~
+Trace: 106496
+
+stdin:3:48
+  ╷
+3 │ let f = (f, n, x) => if n == 0: x.len() else: f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                                ^
+Error: Evaluation budget exceeded. This expression exceeds the maximum of 10000 steps.
+
+stdin:3:48
+  ╷
+3 │ let f = (f, n, x) => if n == 0: x.len() else: f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                                ^
+In call to function.
+
+stdin:3:48
+  ╷
+3 │ let f = (f, n, x) => if n == 0: x.len() else: f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                                ^
+In call to function.
+
+stdin:3:48
+  ╷
+3 │ let f = (f, n, x) => if n == 0: x.len() else: f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                                ^
+In call to function.
+
+stdin:3:48
+  ╷
+3 │ let f = (f, n, x) => if n == 0: x.len() else: f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                                ^
+In call to function.
+
+stdin:10:46
+   ╷
+10 │ let too_large = [for i in std.range(0, 27): f(f, 6, "a")].len();
+   ╵                                              ^
+In call to function.

@@ -1107,7 +1107,7 @@ builtin_method!(
     const STRING_SPLIT,
     builtin_string_split
 );
-fn builtin_string_split(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
+fn builtin_string_split(eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
     let string = call.receiver.expect_string();
 
     let sep_arg = &call.call.args[0];
@@ -1120,7 +1120,12 @@ fn builtin_string_split(_eval: &mut Evaluator, call: MethodCall) -> Result<Value
         return sep_arg.span.error("Cannot split on empty separator.").err();
     }
 
-    let result: Vec<Value> = string.split(sep).map(Value::from).collect();
+    let mut result: Vec<Value> = Vec::new();
+    for part in string.split(sep) {
+        eval.eval_count
+            .inc_for_string_len(call.method_span, part.len())?;
+        result.push(Value::from(part));
+    }
 
     Ok(Value::List(Rc::new(result)))
 }
@@ -1131,10 +1136,15 @@ builtin_method!(
     const STRING_SPLIT_LINES,
     builtin_string_split_lines
 );
-fn builtin_string_split_lines(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
+fn builtin_string_split_lines(eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
     let string = call.receiver.expect_string();
 
-    let result: Vec<Value> = string.lines().map(Value::from).collect();
+    let mut result: Vec<Value> = Vec::new();
+    for part in string.lines() {
+        eval.eval_count
+            .inc_for_string_len(call.method_span, part.len())?;
+        result.push(Value::from(part));
+    }
 
     Ok(Value::List(Rc::new(result)))
 }
@@ -1301,8 +1311,12 @@ builtin_method!(
     const STRING_CHARS,
     builtin_string_chars
 );
-fn builtin_string_chars(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
+fn builtin_string_chars(eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
     let string = call.receiver.expect_string();
+
+    // We're allocating many tiny strings, but account for them once up front.
+    eval.eval_count
+        .inc_for_string_len(call.method_span, string.len())?;
 
     // Copy each of the code points (chars) into its own string, return that
     // as a list of characters.
@@ -1326,7 +1340,7 @@ builtin_method!(
     const STRING_REPLACE,
     builtin_string_replace
 );
-fn builtin_string_replace(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
+fn builtin_string_replace(eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
     let string = call.receiver.expect_string();
     let needle_arg = &call.call.args[0];
     let needle = match &needle_arg.value {
@@ -1343,7 +1357,12 @@ fn builtin_string_replace(_eval: &mut Evaluator, call: MethodCall) -> Result<Val
                 .err()
         }
     };
-    Ok(Value::String(string.replace(needle, replacement).into()))
+
+    let result = string.replace(needle, replacement);
+    eval.eval_count
+        .inc_for_string_len(call.method_span, result.len())?;
+
+    Ok(Value::String(result.into()))
 }
 
 builtin_method!(
@@ -1352,7 +1371,7 @@ builtin_method!(
     const STRING_REMOVE_PREFIX,
     builtin_string_remove_prefix
 );
-fn builtin_string_remove_prefix(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
+fn builtin_string_remove_prefix(eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
     let string = call.receiver.expect_string();
     let prefix_arg = &call.call.args[0];
     let prefix = match &prefix_arg.value {
@@ -1360,7 +1379,11 @@ fn builtin_string_remove_prefix(_eval: &mut Evaluator, call: MethodCall) -> Resu
         _ => return prefix_arg.span.error("Prefix must be a string.").err(),
     };
     match string.strip_prefix(prefix) {
-        Some(s) => Ok(Value::String(s.into())),
+        Some(s) => {
+            eval.eval_count
+                .inc_for_string_len(call.method_span, s.len())?;
+            Ok(Value::String(s.into()))
+        }
         None => prefix_arg
             .span
             .error("Cannot remove this prefix.")
@@ -1380,7 +1403,7 @@ builtin_method!(
     const STRING_REMOVE_SUFFIX,
     builtin_string_remove_suffix
 );
-fn builtin_string_remove_suffix(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
+fn builtin_string_remove_suffix(eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
     let string = call.receiver.expect_string();
     let suffix_arg = &call.call.args[0];
     let suffix = match &suffix_arg.value {
@@ -1388,7 +1411,11 @@ fn builtin_string_remove_suffix(_eval: &mut Evaluator, call: MethodCall) -> Resu
         _ => return suffix_arg.span.error("Suffix must be a string.").err(),
     };
     match string.strip_suffix(suffix) {
-        Some(s) => Ok(Value::String(s.into())),
+        Some(s) => {
+            eval.eval_count
+                .inc_for_string_len(call.method_span, s.len())?;
+            Ok(Value::String(s.into()))
+        }
         None => suffix_arg
             .span
             .error("Cannot remove this suffix.")
@@ -1408,9 +1435,12 @@ builtin_method!(
     const STRING_TO_LOWERCASE,
     builtin_string_to_lowercase
 );
-fn builtin_string_to_lowercase(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
+fn builtin_string_to_lowercase(eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
     let string = call.receiver.expect_string();
-    Ok(Value::String(string.to_lowercase().into()))
+    let result = string.to_lowercase();
+    eval.eval_count
+        .inc_for_string_len(call.method_span, result.len())?;
+    Ok(Value::String(result.into()))
 }
 
 builtin_method!(
@@ -1419,9 +1449,12 @@ builtin_method!(
     const STRING_TO_UPPERCASE,
     builtin_string_to_uppercase
 );
-fn builtin_string_to_uppercase(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
+fn builtin_string_to_uppercase(eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
     let string = call.receiver.expect_string();
-    Ok(Value::String(string.to_uppercase().into()))
+    let result = string.to_uppercase();
+    eval.eval_count
+        .inc_for_string_len(call.method_span, result.len())?;
+    Ok(Value::String(result.into()))
 }
 
 builtin_method!(
