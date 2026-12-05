@@ -1488,7 +1488,7 @@ builtin_method!(
     const LIST_JOIN,
     builtin_list_join
 );
-fn builtin_list_join(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
+fn builtin_list_join(eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
     let list = call.receiver.expect_list();
     let separator = &call.call.args[0];
 
@@ -1504,7 +1504,7 @@ fn builtin_list_join(_eval: &mut Evaluator, call: MethodCall) -> Result<Value> {
         }
     }
 
-    Ok(Evaluator::join_format_fragments(fragments))
+    eval.join_format_fragments(call.method_span, fragments)
 }
 
 builtin_method!(

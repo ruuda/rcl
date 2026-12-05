@@ -140,7 +140,10 @@ pub enum Expr {
     NumberLit(Decimal),
 
     /// A format string, with string literals and hole contents interleaved.
-    Format(Vec<FormatFragment>),
+    Format {
+        span: Span,
+        fragments: Vec<FormatFragment>,
+    },
 
     /// A conditional choice (if, then, else).
     IfThenElse {

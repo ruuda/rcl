@@ -408,7 +408,7 @@ impl<'a> TypeChecker<'a> {
             Expr::NumberLit(..) => type_literal(expr_span, Type::Number).is_subtype_of(expected).check(expr_span)?,
             Expr::StringLit(..) => type_literal(expr_span, Type::String).is_subtype_of(expected).check(expr_span)?,
 
-            Expr::Format(fragments) => {
+            Expr::Format { fragments, .. } => {
                 // Typecheck the fragments. For now we don't demand statically
                 // that they can be formatted, but we do descend into them to
                 // catch other type errors. TODO: check formatability statically.

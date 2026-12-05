@@ -1,0 +1,61 @@
+// This test guards against an OOM found by the fuzzer. In every step this
+// quadruples the length of the string, so the evaluation step limit is not
+// enough to prevent a large value here.
+let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, f"{x}{x}{x}{x}");
+
+// A length of 4^8 = 64 KiB, still acceptable. Trace the length to confirm that
+// the crash happens only in the next part of the test.
+let ok = f(f, 8, "a");
+trace ok;
+
+// A length of 4^9 = 256 KiB should trigger the limit. Note that in debug mode
+// used for these tests, we compile with a limit 1000× lower than in release
+// mode, so production RCL allows strings up to ~256 MB.
+let too_long = f(f, 9, "a");
+
+null
+
+# output:
+stdin:9:7
+  ╷
+9 │ trace ok;
+  ╵       ^~
+Trace: 65536
+
+stdin:4:58
+  ╷
+4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                                          ^~~~~~~~~~~~~~~
+Error: Evaluation budget exceeded. This expression exceeds the maximum of 10000 steps.
+
+stdin:4:47
+  ╷
+4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                               ^
+In call to function.
+
+stdin:4:47
+  ╷
+4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                               ^
+In call to function.
+
+stdin:4:47
+  ╷
+4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                               ^
+In call to function.
+
+stdin:4:47
+  ╷
+4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                               ^
+In call to function.
+
+stdin:4:47
+  ╷
+4 │ let f = (f, n, x) => if n == 0: x.len() else f(f, n - 1, f"{x}{x}{x}{x}");
+  ╵                                               ^
+In call to function.
+
+Note: The call stack is too deep to display in full. Only the innermost calls are shown above.

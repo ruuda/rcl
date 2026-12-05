@@ -46,7 +46,7 @@ impl<'a> Abstractor<'a> {
     ///
     /// If possible we return `Expr::StringLit`, but if the string has holes, we
     /// return `Expr::Format`.
-    fn string(&self, style: QuoteStyle, parts: &[StringPart]) -> Result<AExpr> {
+    fn string(&self, style: QuoteStyle, full_span: Span, parts: &[StringPart]) -> Result<AExpr> {
         let n_strip = match style {
             QuoteStyle::Double => 0,
             QuoteStyle::Triple => string::count_common_leading_spaces(self.input, parts),
@@ -104,7 +104,11 @@ impl<'a> Abstractor<'a> {
                     body: Expr::StringLit(current.into()),
                 });
             }
-            Ok(AExpr::Format(fragments))
+            let result = AExpr::Format {
+                span: full_span,
+                fragments,
+            };
+            Ok(result)
         }
     }
 
@@ -202,7 +206,13 @@ impl<'a> Abstractor<'a> {
 
             CExpr::BoolLit(_span, b) => AExpr::BoolLit(*b),
 
-            CExpr::StringLit { style, parts, .. } => self.string(*style, parts)?,
+            CExpr::StringLit {
+                style,
+                parts,
+                open,
+                close,
+                ..
+            } => self.string(*style, open.union(*close), parts)?,
 
             CExpr::NumHexadecimal(span) => {
                 // Cut off the 0x, then parse the rest.

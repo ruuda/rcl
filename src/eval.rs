@@ -47,12 +47,24 @@ pub struct EvalContext {
 /// ```text
 /// let f = g => g(g(h => k => g(g(h)))); f(f)
 /// ```
+///
+/// We also track collection sizes as part of the count, mostly to avoid
+/// pathological cases where the fuzzer discovers a way to build a collection
+/// whose size is exponential in the number of evaluation steps.
 pub struct EvalCount {
     /// The maximum visited location.
     pub span: Span,
     /// The number of times the evaluation depth was incremented at that location.
     pub count: usize,
 }
+
+/// How much to increase the eval count per byte of allocated string.
+///
+/// Strings cost memory, if we don't limit how much to allocate, then the fuzzer
+/// discovers ways to build strings with a length exponential in the number of
+/// evaluation steps, so the step limit alone is not enough, we also count
+/// string length.
+const STRING_BYTES_PER_STEP: usize = 16;
 
 impl EvalCount {
     pub fn new() -> EvalCount {
@@ -283,7 +295,7 @@ impl<'a> Evaluator<'a> {
                 // out to be useful.
                 let path = match path_expr.as_ref() {
                     Expr::StringLit(path) => path,
-                    Expr::Format(..) => {
+                    Expr::Format { .. } => {
                         return path_span
                             .error("Import path must be a string literal without holes.")
                             .err()
@@ -361,7 +373,7 @@ impl<'a> Evaluator<'a> {
 
             Expr::StringLit(s) => Ok(Value::String(s.clone())),
 
-            Expr::Format(fragments) => self.eval_format(env, fragments),
+            Expr::Format { span, fragments } => self.eval_format(env, *span, fragments),
 
             Expr::IfThenElse {
                 condition_span,
@@ -681,11 +693,15 @@ impl<'a> Evaluator<'a> {
     /// proportional to the size of the collection. We need to account for that
     /// to prevent documents that can hang the evaluator (even when they would
     /// terminate eventually).
+    ///
+    /// This is true for strings as well, where memory usage is more of a
+    /// concern than runtime.
     fn account_collection(&mut self, at: Span, result: Result<Value>) -> Result<Value> {
         let n = match &result {
             Ok(Value::List(xs)) if Rc::strong_count(xs) == 1 => xs.len(),
             Ok(Value::Set(xs)) if Rc::strong_count(xs) == 1 => xs.len(),
             Ok(Value::Dict(xs)) if Rc::strong_count(xs) == 1 => xs.len(),
+            Ok(Value::String(s)) if Rc::strong_count(s) == 1 => s.len() / STRING_BYTES_PER_STEP,
             _ => return result,
         };
         self.eval_count.inc_by(at, n)?;
@@ -735,18 +751,31 @@ impl<'a> Evaluator<'a> {
     }
 
     /// Join fragments pushed by [`Evaluator::push_format_fragment`] into one string.
-    pub fn join_format_fragments(fragments: Vec<Rc<str>>) -> Value {
-        let mut result = String::with_capacity(fragments.iter().map(|s| s.len()).sum());
+    ///
+    /// `span` is the span to report an evaluation budget error at if the string
+    /// would be too large.
+    pub fn join_format_fragments(&mut self, span: Span, fragments: Vec<Rc<str>>) -> Result<Value> {
+        // Account for the string length before we allocate it, so that we
+        // report a budget error instead of going OOM for large strings.
+        let len = fragments.iter().map(|s| s.len()).sum();
+        self.eval_count.inc_by(span, len / STRING_BYTES_PER_STEP)?;
+
+        let mut result = String::with_capacity(len);
 
         for s in fragments {
             result.push_str(s.as_ref());
         }
 
-        Value::String(result.into())
+        Ok(Value::String(result.into()))
     }
 
     /// Evaluate a format string.
-    pub fn eval_format(&mut self, env: &mut Env, fragments: &[FormatFragment]) -> Result<Value> {
+    pub fn eval_format(
+        &mut self,
+        env: &mut Env,
+        span: Span,
+        fragments: &[FormatFragment],
+    ) -> Result<Value> {
         let mut results = Vec::new();
 
         for fragment in fragments {
@@ -754,7 +783,7 @@ impl<'a> Evaluator<'a> {
             Evaluator::push_format_fragment(&mut results, fragment.span, &value)?;
         }
 
-        Ok(Evaluator::join_format_fragments(results))
+        self.join_format_fragments(span, results)
     }
 
     fn eval_index(
